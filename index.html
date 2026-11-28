@@ -208,7 +208,11 @@ function vTotals(){
   }).join('');
   let totalA=0,totalZ=0,totalB=0;
   D.students.forEach(s=>{totalA+=(cnt[s.id]||{}).a||0;totalZ+=(cnt[s.id]||{}).z||0;totalB+=(cnt[s.id]||{}).b||0});
-  let h=`<div class="card"><b>Итоги пропусков · ${mn}</b>`
+  let h='';
+  if(isEd()&&D.students.length){
+    h+=`<div class="card"><div class="acts" style="margin:0"><button class="btn pri" data-monthsum="${ym}">Сводка за месяц в чат</button></div></div>`;
+  }
+  h+=`<div class="card"><b>Итоги пропусков · ${mn}</b>`
     +`<div class="muted pad"><small>Считается только текущий месяц. С 1-го числа нового месяца итоги обнуляются автоматически.</small></div>`;
   if(!D.students.length)h+='<div class="muted pad">Список группы пуст.</div>';
   else {
@@ -284,6 +288,26 @@ function daySummary(ds){
   }
   return t.trim();
 }
+function monthSummary(ym){
+  const mn=parse(ym+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+  const cnt={};
+  for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d])for(const sid in D.marks[d][pid]){
+    const v=D.marks[d][pid][sid];if(v==='p')continue;(cnt[sid]=cnt[sid]||{a:0,z:0,b:0})[v]++;
+  }
+  let t=`${D.group} — пропуски за ${mn}\n\n`;
+  let totalA=0,totalZ=0,totalB=0,hasAny=false;
+  D.students.forEach(s=>{
+    const a=(cnt[s.id]||{}).a||0,zz=(cnt[s.id]||{}).z||0,bb=(cnt[s.id]||{}).b||0;
+    if(a||zz||bb){
+      hasAny=true;
+      t+=`${s.name}: Нет ${a} · Заяв. ${zz} · Больн. ${bb} · ${a*2} ч\n`;
+    }
+    totalA+=a;totalZ+=zz;totalB+=bb;
+  });
+  if(!hasAny)t+='Пропусков нет.\n';
+  t+=`\n———\nВсего: Нет ${totalA} · Заяв. ${totalZ} · Больн. ${totalB} · Часов: ${totalA*2}`;
+  return t.trim();
+}
 async function copy(t){
   try{await navigator.clipboard.writeText(t);toast('Скопировано. Вставьте в чат группы')}
   catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();if(ok)toast('Скопировано. Вставьте в чат группы');else prompt('Скопируйте текст:',t)}
@@ -308,6 +332,7 @@ document.addEventListener('click',e=>{
   if(d.m){const[ds,pid,sid,k]=d.m.split('|');mut(()=>{D.marks[ds]=D.marks[ds]||{};const m=D.marks[ds][pid]=D.marks[ds][pid]||{};if(m[sid]===k)delete m[sid];else m[sid]=k})}
   else if(d.all){const[ds,pid]=d.all.split('|');mut(()=>{D.marks[ds]=D.marks[ds]||{};const m=D.marks[ds][pid]=D.marks[ds][pid]||{};D.students.forEach(s=>m[s.id]='p')})}
   else if(d.daysum){copy(daySummary(d.daysum))}
+  else if(d.monthsum){copy(monthSummary(d.monthsum))}
   else if(d.setw){mut(()=>{const mon=mondayOf(studyDate(new Date()));if(d.setw==='den')mon.setDate(mon.getDate()-7);D.anchor=iso(mon)})}
   else if(d.delp){if(confirm('Удалить пару?'))mut(()=>{D.schedule=D.schedule.filter(p=>p.id!=d.delp)})}
   else if(d.dels){if(confirm('Удалить студента из списка?'))mut(()=>{D.students=D.students.filter(s=>s.id!=d.dels)})}
