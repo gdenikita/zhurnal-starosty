@@ -53,6 +53,7 @@ const z=n=>String(n).padStart(2,'0');
 const iso=d=>d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());
 const parse=s=>new Date(s+'T00:00:00');
 const fmt=s=>parse(s).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+const dayNum=s=>parse(s).getDate();
 const L={p:'Тут',a:'Нет',z:'Заяв.',b:'Больн.'};
 const DAYS=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
 const WL={all:'',num:' · над чертой',den:' · под чертой'};
@@ -91,6 +92,28 @@ function studyDate(base){
   if(day===0)x.setDate(x.getDate()+1);
   else if(day===6)x.setDate(x.getDate()+2);
   return x;
+}
+function collectMonth(ym){
+  const cnt={};
+  const dates={};
+  for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d]){
+    const p=D.schedule.find(x=>x.id==pid);
+    if(p&&isPE(p))continue;
+    for(const sid in D.marks[d][pid]){
+      const v=D.marks[d][pid][sid];
+      if(v==='p')continue;
+      if(!cnt[sid])cnt[sid]={a:0,z:0,b:0};
+      if(!dates[sid])dates[sid]={a:[],z:[],b:[]};
+      cnt[sid][v]++;
+      if(!dates[sid][v].includes(d))dates[sid][v].push(d);
+    }
+  }
+  for(const sid in dates)for(const k of ['a','z','b'])dates[sid][k].sort();
+  return {cnt,dates};
+}
+function fmtDates(arr){
+  if(!arr||!arr.length)return '';
+  return arr.map(d=>dayNum(d)).join(', ');
 }
 async function load(silent){
   if(dirty||saving)return;
@@ -179,32 +202,37 @@ function vToday(){
   return `<div class="hd2">${t}${wt?' · '+WNAME[wt]:''}${note}</div>`+dayView(ds,false)+deadlinesView();
 }
 function vJournal(){
-  const ym=jdate.slice(0,7),cnt={};
-  for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d])for(const sid in D.marks[d][pid]){
-    const v=D.marks[d][pid][sid];if(v==='p')continue;(cnt[sid]=cnt[sid]||{a:0,z:0,b:0})[v]++;
-  }
+  const ym=jdate.slice(0,7);
+  const {cnt,dates}=collectMonth(ym);
   const rows=D.students.filter(s=>cnt[s.id]).map(s=>{
     const a=cnt[s.id].a||0,zz=cnt[s.id].z||0,bb=cnt[s.id].b||0;
-    return `<tr><td>${esc(s.name)}</td><td>${a}</td><td>${zz}</td><td>${bb}</td><td>${a*2}</td></tr>`;
+    const da=fmtDates(dates[s.id]?.a),dz=fmtDates(dates[s.id]?.z),db=fmtDates(dates[s.id]?.b);
+    let detail='';
+    if(da)detail+=`<br><small class="muted">Нет: ${da}</small>`;
+    if(dz)detail+=`<br><small class="muted">Заяв.: ${dz}</small>`;
+    if(db)detail+=`<br><small class="muted">Больн.: ${db}</small>`;
+    return `<tr><td>${esc(s.name)}${detail}</td><td>${a}</td><td>${zz}</td><td>${bb}</td><td>${a*2}</td></tr>`;
   }).join('');
   const mn=parse(ym+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
   const wt=weekType(jdate);
   return `<input type="date" id="jd" value="${jdate}" style="margin-bottom:8px">`
     +`<div class="hd2 muted" style="margin-bottom:12px">${parse(jdate).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}${wt?' · '+WNAME[wt]:''}</div>`
     +dayView(jdate,true)
-    +`<div class="card"><b>Пропуски за ${mn}</b>`+(rows?`<table><tr><th>Студент</th><th>Нет</th><th>Заяв.</th><th>Больн.</th><th>Часы</th></tr>${rows}</table>`:'<div class="muted pad">Пропусков нет</div>')+'<div class="muted"><small>1 пара = 2 часа. Считаются только «Нет».</small></div></div>';
+    +`<div class="card"><b>Пропуски за ${mn}</b>`+(rows?`<table><tr><th>Студент</th><th>Нет</th><th>Заяв.</th><th>Больн.</th><th>Часы</th></tr>${rows}</table>`:'<div class="muted pad">Пропусков нет</div>')+'<div class="muted"><small>1 пара = 2 часа. Считаются только «Нет». Числа — дни месяца.</small></div></div>';
 }
 function vTotals(){
   const now=new Date();
   const ym=iso(now).slice(0,7);
   const mn=parse(ym+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
-  const cnt={};
-  for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d])for(const sid in D.marks[d][pid]){
-    const v=D.marks[d][pid][sid];if(v==='p')continue;(cnt[sid]=cnt[sid]||{a:0,z:0,b:0})[v]++;
-  }
+  const {cnt,dates}=collectMonth(ym);
   const rows=D.students.map(s=>{
     const a=(cnt[s.id]||{}).a||0,zz=(cnt[s.id]||{}).z||0,bb=(cnt[s.id]||{}).b||0;
-    return `<tr><td>${esc(s.name)}</td><td>${a}</td><td>${zz}</td><td>${bb}</td><td><b>${a*2}</b></td></tr>`;
+    const da=fmtDates(dates[s.id]?.a),dz=fmtDates(dates[s.id]?.z),db=fmtDates(dates[s.id]?.b);
+    let detail='';
+    if(da)detail+=`<br><small class="muted">Нет: ${da}</small>`;
+    if(dz)detail+=`<br><small class="muted">Заяв.: ${dz}</small>`;
+    if(db)detail+=`<br><small class="muted">Больн.: ${db}</small>`;
+    return `<tr><td>${esc(s.name)}${detail}</td><td>${a}</td><td>${zz}</td><td>${bb}</td><td><b>${a*2}</b></td></tr>`;
   }).join('');
   let totalA=0,totalZ=0,totalB=0;
   D.students.forEach(s=>{totalA+=(cnt[s.id]||{}).a||0;totalZ+=(cnt[s.id]||{}).z||0;totalB+=(cnt[s.id]||{}).b||0});
@@ -213,7 +241,7 @@ function vTotals(){
     h+=`<div class="card"><div class="acts" style="margin:0"><button class="btn pri" data-monthsum="${ym}">Сводка за месяц в чат</button></div></div>`;
   }
   h+=`<div class="card"><b>Итоги пропусков · ${mn}</b>`
-    +`<div class="muted pad"><small>Считается только текущий месяц. С 1-го числа нового месяца итоги обнуляются автоматически.</small></div>`;
+    +`<div class="muted pad"><small>Считается только текущий месяц. Числа под именем — дни, когда был пропуск.</small></div>`;
   if(!D.students.length)h+='<div class="muted pad">Список группы пуст.</div>';
   else {
     h+=`<table><tr><th>Студент</th><th>Нет</th><th>Заяв.</th><th>Больн.</th><th>Часы</th></tr>${rows}`
@@ -290,22 +318,23 @@ function daySummary(ds){
 }
 function monthSummary(ym){
   const mn=parse(ym+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
-  const cnt={};
-  for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d])for(const sid in D.marks[d][pid]){
-    const v=D.marks[d][pid][sid];if(v==='p')continue;(cnt[sid]=cnt[sid]||{a:0,z:0,b:0})[v]++;
-  }
+  const {cnt,dates}=collectMonth(ym);
   let t=`${D.group} — пропуски за ${mn}\n\n`;
   let totalA=0,totalZ=0,totalB=0,hasAny=false;
   D.students.forEach(s=>{
     const a=(cnt[s.id]||{}).a||0,zz=(cnt[s.id]||{}).z||0,bb=(cnt[s.id]||{}).b||0;
     if(a||zz||bb){
       hasAny=true;
-      t+=`${s.name}: Нет ${a} · Заяв. ${zz} · Больн. ${bb} · ${a*2} ч\n`;
+      t+=`${s.name}\n`;
+      if(a)t+=`  Нет ${a} (${fmtDates(dates[s.id]?.a)})\n`;
+      if(zz)t+=`  Заяв. ${zz} (${fmtDates(dates[s.id]?.z)})\n`;
+      if(bb)t+=`  Больн. ${bb} (${fmtDates(dates[s.id]?.b)})\n`;
+      t+=`  Часов: ${a*2}\n\n`;
     }
     totalA+=a;totalZ+=zz;totalB+=bb;
   });
   if(!hasAny)t+='Пропусков нет.\n';
-  t+=`\n———\nВсего: Нет ${totalA} · Заяв. ${totalZ} · Больн. ${totalB} · Часов: ${totalA*2}`;
+  t+=`———\nВсего: Нет ${totalA} · Заяв. ${totalZ} · Больн. ${totalB} · Часов: ${totalA*2}`;
   return t.trim();
 }
 async function copy(t){
