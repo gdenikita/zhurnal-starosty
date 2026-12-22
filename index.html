@@ -146,15 +146,23 @@ function weekType(ds){
   const w=Math.round((mon-parse(D.anchor))/604800000);
   return w%2===0?'num':'den';
 }
+function isOff(ds,pid){
+  const list=(D.cancelled&&D.cancelled[ds])||[];
+  const n=+pid;
+  return list.some(x=>x==pid||x==n||+x===n);
+}
 function pairsFor(ds, includeCancelled){
   const day=(parse(ds).getDay()+6)%7+1,wt=weekType(ds);
-  const off=new Set((D.cancelled&&D.cancelled[ds])||[]);
-  return D.schedule.filter(p=>p.day===day&&(p.week==='all'||!wt||p.week===wt)&&(includeCancelled||!off.has(p.id)&&!off.has(String(p.id)))).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  return D.schedule.filter(p=>{
+    if(p.day!==day)return false;
+    if(!(p.week==='all'||!wt||p.week===wt))return false;
+    if(!includeCancelled&&isOff(ds,p.id))return false;
+    return true;
+  }).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
 }
 function cancelledPairs(ds){
   const day=(parse(ds).getDay()+6)%7+1,wt=weekType(ds);
-  const off=new Set((D.cancelled&&D.cancelled[ds])||[]);
-  return D.schedule.filter(p=>p.day===day&&(p.week==='all'||!wt||p.week===wt)&&(off.has(p.id)||off.has(String(p.id)))).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  return D.schedule.filter(p=>p.day===day&&(p.week==='all'||!wt||p.week===wt)&&isOff(ds,p.id)).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
 }
 function studyDate(base){
   const x=new Date(base);
@@ -168,8 +176,7 @@ function collectMonth(ym){
   for(const d in D.marks)if(d.startsWith(ym))for(const pid in D.marks[d]){
     const p=D.schedule.find(x=>x.id==pid);
     if(p&&isPE(p))continue;
-    const off=(D.cancelled&&D.cancelled[d])||[];
-    if(off.includes(+pid)||off.includes(pid)||off.includes(String(pid)))continue;
+    if(isOff(d,pid))continue;
     const pname=(p&&p.name)?p.name.split('(')[0].trim():'пара';
     for(const sid in D.marks[d][pid]){
       const v=D.marks[d][pid][sid];
@@ -446,9 +453,13 @@ function render(){
   chip();
 }
 function daySummary(ds){
-  const ps=pairsFor(ds);
+  const ps=pairsFor(ds).filter(p=>!isPE(p)&&!isOff(ds,p.id));
   const d=parse(ds).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
   let t=`${D.group}, ${d}\n`;
+  if(!ps.length){
+    t+='\nПар для отметок в этот день нет (убраны или только физкультура).';
+    return t.trim();
+  }
   let pairNum=0;
   ps.forEach(p=>{
     if(isPE(p))return;
@@ -530,8 +541,8 @@ document.addEventListener('click',e=>{
   if(d.m){const[ds,pid,sid,k]=d.m.split('|');mut(()=>{D.marks[ds]=D.marks[ds]||{};const m=D.marks[ds][pid]=D.marks[ds][pid]||{};if(m[sid]===k)delete m[sid];else m[sid]=k})}
   else if(d.all){const[ds,pid]=d.all.split('|');mut(()=>{D.marks[ds]=D.marks[ds]||{};const m=D.marks[ds][pid]=D.marks[ds][pid]||{};D.students.forEach(s=>m[s.id]='p')})}
   else if(d.daysum){copy(daySummary(d.daysum))}
-  else if(d.off){const[ds,pid]=d.off.split('|');mut(()=>{D.cancelled=D.cancelled||{};const a=D.cancelled[ds]=D.cancelled[ds]||[];const id=+pid;if(!a.includes(id))a.push(id)})}
-  else if(d.on){const[ds,pid]=d.on.split('|');mut(()=>{D.cancelled=D.cancelled||{};const id=+pid;D.cancelled[ds]=(D.cancelled[ds]||[]).filter(x=>x!=id&&x!=pid);if(!D.cancelled[ds].length)delete D.cancelled[ds]})}
+  else if(d.off){const[ds,pid]=d.off.split('|');mut(()=>{D.cancelled=D.cancelled||{};const a=D.cancelled[ds]=D.cancelled[ds]||[];const id=+pid;if(!a.some(x=>+x===id))a.push(id)});toast('Пара убрана — в сводку не попадёт')}
+  else if(d.on){const[ds,pid]=d.on.split('|');mut(()=>{D.cancelled=D.cancelled||{};const id=+pid;D.cancelled[ds]=(D.cancelled[ds]||[]).filter(x=>+x!==id);if(!D.cancelled[ds].length)delete D.cancelled[ds]});toast('Пара возвращена')}
   else if(d.monthsum){copy(monthSummary(d.monthsum))}
   else if(d.setw){mut(()=>{const mon=mondayOf(studyDate(new Date()));if(d.setw==='den')mon.setDate(mon.getDate()-7);D.anchor=iso(mon)})}
   else if(d.delp){if(confirm('Удалить пару навсегда из расписания?'))mut(()=>{D.schedule=D.schedule.filter(p=>p.id!=d.delp)})}
