@@ -177,7 +177,7 @@ function collectMonth(ym){
     const p=D.schedule.find(x=>x.id==pid);
     if(p&&isPE(p))continue;
     if(isOff(d,pid))continue;
-    const pname=(p&&p.name)?p.name.split('(')[0].trim():'пара';
+    const pname=(p&&p.name)?pairTitle(p.name):'пара';
     for(const sid in D.marks[d][pid]){
       const v=D.marks[d][pid][sid];
       if(v==='p')continue;
@@ -199,6 +199,16 @@ function collectMonth(ym){
   return {cnt,details};
 }
 function fmtDetails(arr){if(!arr||!arr.length)return '';return arr.join(', ')}
+function surname(name){return String(name||'').trim().split(/\s+/)[0]||name}
+function pairTitle(name){
+  let n=String(name||'').replace(/\([^)]*\)/g,'').trim();
+  n=n.replace(/^\d+[-./]\d+\s*/,'');
+  n=n.replace(/^ауд\.?\s*\S+\s*/i,'');
+  n=n.replace(/^\d+\s+/,'');
+  return n.trim()||String(name||'').trim();
+}
+function reasonLabel(v){return v==='a'?'Нет':v==='z'?'По заявлению':v==='b'?'По больничному':v}
+function dm(ds){const x=parse(ds);return z(x.getDate())+'.'+z(x.getMonth()+1)}
 async function load(silent){
   if(dirty||saving)return;
   try{
@@ -455,65 +465,58 @@ function render(){
 function daySummary(ds){
   const ps=pairsFor(ds).filter(p=>!isPE(p)&&!isOff(ds,p.id));
   const d=parse(ds).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
-  let t=`${D.group}, ${d}\n`;
+  let t=`${D.group}\n${d}\n`;
   if(!ps.length){
-    t+='\nПар для отметок в этот день нет (убраны или только физкультура).';
+    t+='\nПар для отметок в этот день нет.';
     return t.trim();
   }
-  let pairNum=0;
+  const blocks=[];
   ps.forEach(p=>{
-    if(isPE(p))return;
-    pairNum++;
     const m=(D.marks[ds]||{})[p.id]||{};
-    const by=k=>D.students.filter(s=>m[s.id]===k).map(s=>s.name);
-    const un=D.students.filter(s=>!m[s.id]).map(s=>s.name);
-    t+=`\n${pairNum}. ${p.name}${p.time?' ('+timeRange(p)+')':''}\n`;
-    t+=`Было: ${by('p').length} из ${D.students.length}\n`;
-    if(by('a').length)t+='Нет: '+by('a').join(', ')+'\n';
-    if(by('z').length)t+='По заявлению: '+by('z').join(', ')+'\n';
-    if(by('b').length)t+='По больничному: '+by('b').join(', ')+'\n';
-    if(un.length)t+='Не отмечены: '+un.join(', ')+'\n';
-  });
-  const byPerson={};
-  pairNum=0;
-  ps.forEach(p=>{
-    if(isPE(p))return;
-    pairNum++;
-    const m=(D.marks[ds]||{})[p.id]||{};
-    const short=p.name.split('(')[0].trim()||p.name;
+    const title=pairTitle(p.name);
     D.students.forEach(s=>{
       const v=m[s.id];
       if(v==='a'||v==='z'||v==='b'){
-        if(!byPerson[s.name])byPerson[s.name]=[];
-        const reason=v==='a'?'нет':v==='z'?'заяв.':'больн.';
-        byPerson[s.name].push(`${pairNum}. ${short} (${reason})`);
+        blocks.push(`${surname(s.name)}\n${reasonLabel(v)}\n${dm(ds)}\n${title}`);
       }
     });
   });
-  const names=Object.keys(byPerson).sort();
-  if(names.length){t+='\n———\nКто отсутствовал и на каких парах:\n';names.forEach(n=>{t+=`${n}: ${byPerson[n].join('; ')}\n`})}
-  else t+='\n———\nВсе были на всех парах.\n';
+  if(blocks.length){
+    t+='\n'+blocks.join('\n\n');
+  } else {
+    t+='\nВсе были на всех парах.';
+  }
   return t.trim();
 }
 function monthSummary(ym){
   const mn=parse(ym+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
-  const {cnt,details}=collectMonth(ym);
-  let t=`${D.group} — пропуски за ${mn}\n\n`;
-  let totalA=0,totalZ=0,totalB=0,hasAny=false;
-  D.students.forEach(s=>{
-    const a=(cnt[s.id]||{}).a||0,zz=(cnt[s.id]||{}).z||0,bb=(cnt[s.id]||{}).b||0;
-    if(a||zz||bb){
-      hasAny=true;
-      t+=`${s.name}\n`;
-      if(a)t+=`  Нет ${a} (${fmtDetails(details[s.id]?.a)})\n`;
-      if(zz)t+=`  Заяв. ${zz} (${fmtDetails(details[s.id]?.z)})\n`;
-      if(bb)t+=`  Больн. ${bb} (${fmtDetails(details[s.id]?.b)})\n`;
-      t+=`  Часов: ${a*2}\n\n`;
+  const blocks=[];
+  const dates=Object.keys(D.marks).filter(d=>d.startsWith(ym)).sort();
+  dates.forEach(ds=>{
+    for(const pid in (D.marks[ds]||{})){
+      if(isOff(ds,pid))continue;
+      const p=D.schedule.find(x=>x.id==pid);
+      if(p&&isPE(p))continue;
+      const title=pairTitle(p?p.name:'пара');
+      const m=D.marks[ds][pid]||{};
+      for(const sid in m){
+        const v=m[sid];
+        if(v!=='a'&&v!=='z'&&v!=='b')continue;
+        const s=D.students.find(x=>x.id==sid);
+        if(!s)continue;
+        blocks.push(`${surname(s.name)}\n${reasonLabel(v)}\n${dm(ds)}\n${title}`);
+      }
     }
-    totalA+=a;totalZ+=zz;totalB+=bb;
   });
-  if(!hasAny)t+='Пропусков нет.\n';
-  t+=`———\nВсего: Нет ${totalA} · Заяв. ${totalZ} · Больн. ${totalB} · Часов: ${totalA*2}`;
+  blocks.sort((a,b)=>{
+    const da=a.split('\n')[2],db=b.split('\n')[2];
+    const [d1,m1]=da.split('.').map(Number),[d2,m2]=db.split('.').map(Number);
+    if(m1!==m2)return m1-m2;if(d1!==d2)return d1-d2;
+    return a.localeCompare(b,'ru');
+  });
+  let t=`${D.group}\nПропуски за ${mn}\n`;
+  if(!blocks.length)t+='\nПропусков нет.';
+  else t+='\n'+blocks.join('\n\n');
   return t.trim();
 }
 async function copy(t){
